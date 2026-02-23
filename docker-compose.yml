@@ -1,0 +1,18 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: meuinstrutor_db
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: meuinstrutor
+    ports:
+      - "5433:5432"  # Porta alternativa para evitar conflito
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Script SQL executado automaticamente na primeira inicialização
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql
+
+volumes:
+  postgres_data:

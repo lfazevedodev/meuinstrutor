@@ -1,0 +1,187 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserType {
+  ALUNO
+  INSTRUTOR
+}
+
+enum SessionStatus {
+  PENDENTE
+  CONFIRMADA
+  CONCLUIDA
+  CANCELADA
+}
+
+enum PaymentStatus {
+  PENDENTE
+  PAGO
+  REEMBOLSADO
+  CANCELADO
+}
+
+enum VehicleType {
+  CARRO
+  MOTO
+}
+
+model User {
+  id          String   @id @default(cuid())
+  nome        String
+  email       String   @unique
+  senhaHash   String   @map("senha_hash")
+  telefone    String?
+  tipo        UserType
+  dataCadastro DateTime @default(now()) @map("data_cadastro")
+  
+  instrutor   Instrutor?
+  aluno       Aluno?
+  
+  @@map("users")
+}
+
+model Instrutor {
+  id                String   @id @default(cuid())
+  userId            String   @unique @map("user_id")
+  cnhCategoria      String   @map("cnh_categoria") // A, B, AB, etc.
+  anosExperiencia   Int      @map("anos_experiencia")
+  ensinoMedio       Boolean  @default(false) @map("ensino_medio")
+  certificadoCurso  Boolean  @default(false) @map("certificado_curso")
+  percentualComissao Float    @default(15.0) @map("percentual_comissao") // % que a plataforma retém
+  descricao         String?  @db.Text
+  fotoPerfil        String?  @map("foto_perfil")
+  credenciadoDetran Boolean  @default(false) @map("credenciado_detran")
+  cnhValida         Boolean  @default(true) @map("cnh_valida")
+  semPenalidade     Boolean  @default(true) @map("sem_penalidade")
+  
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  veiculos          Vehicle[]
+  disponibilidades  Availability[]
+  sessoes           Session[]      @relation("SessoesInstrutor")
+  avaliacoes        Rating[]
+  pagamentos        Payment[]
+  
+  @@map("instrutores")
+}
+
+model Aluno {
+  id            String   @id @default(cuid())
+  userId        String   @unique @map("user_id")
+  cpf           String?  @unique
+  dataNascimento DateTime? @map("data_nascimento")
+  endereco      String?  @db.Text
+  bairro        String?
+  cidade        String?  @default("Rio de Janeiro")
+  estado        String?  @default("RJ")
+  
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessoes       Session[] @relation("SessoesAluno")
+  avaliacoes    Rating[]
+  pagamentos    Payment[]
+  
+  @@map("alunos")
+}
+
+model Vehicle {
+  id                String      @id @default(cuid())
+  instrutorId       String      @map("instrutor_id")
+  tipo              VehicleType
+  marca             String
+  modelo            String
+  anoFabricacao     Int         @map("ano_fabricacao")
+  placa             String
+  identificacaoEnsino String?    @map("identificacao_ensino") // Texto do adesivo
+  crlvValido        Boolean     @default(true) @map("crlv_valido")
+  
+  instrutor         Instrutor   @relation(fields: [instrutorId], references: [id], onDelete: Cascade)
+  sessoes           Session[]
+  
+  @@unique([instrutorId, placa])
+  @@index([instrutorId])
+  @@map("veiculos")
+}
+
+model Availability {
+  id            String   @id @default(cuid())
+  instrutorId   String   @map("instrutor_id")
+  dataHoraInicio DateTime @map("data_hora_inicio")
+  dataHoraFim   DateTime @map("data_hora_fim")
+  disponivel    Boolean  @default(true)
+  
+  instrutor     Instrutor @relation(fields: [instrutorId], references: [id], onDelete: Cascade)
+  
+  @@index([instrutorId, dataHoraInicio])
+  @@map("disponibilidades")
+}
+
+model Session {
+  id              String        @id @default(cuid())
+  instrutorId     String        @map("instrutor_id")
+  alunoId         String        @map("aluno_id")
+  veiculoId       String?       @map("veiculo_id")
+  dataHoraAgendada DateTime     @map("data_hora_agendada")
+  duracaoHoras    Float         @map("duracao_horas")
+  enderecoAula    String        @db.Text @map("endereco_aula")
+  bairroAula      String?       @map("bairro_aula")
+  status          SessionStatus @default(PENDENTE)
+  observacoes     String?       @db.Text
+  
+  instrutor       Instrutor     @relation("SessoesInstrutor", fields: [instrutorId], references: [id])
+  aluno           Aluno         @relation("SessoesAluno", fields: [alunoId], references: [id])
+  veiculo         Vehicle?      @relation(fields: [veiculoId], references: [id])
+  avaliacao       Rating?
+  pagamento       Payment?
+  
+  @@index([instrutorId, dataHoraAgendada])
+  @@index([alunoId, dataHoraAgendada])
+  @@map("sessoes")
+}
+
+model Rating {
+  id          String   @id @default(cuid())
+  instrutorId String   @map("instrutor_id")
+  alunoId     String   @map("aluno_id")
+  sessaoId    String?  @unique @map("sessao_id")
+  nota        Int      // 1-5
+  comentario  String?  @db.Text
+  data        DateTime @default(now())
+  
+  instrutor   Instrutor @relation(fields: [instrutorId], references: [id])
+  aluno       Aluno     @relation(fields: [alunoId], references: [id])
+  sessao      Session?  @relation(fields: [sessaoId], references: [id])
+  
+  @@index([instrutorId])
+  @@index([alunoId])
+  @@map("avaliacoes")
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  sessaoId        String?       @unique @map("sessao_id")
+  instrutorId     String        @map("instrutor_id")
+  alunoId         String        @map("aluno_id")
+  valorTotal      Float         @map("valor_total")
+  valorInstrutor  Float         @map("valor_instrutor")
+  valorPlataforma Float         @map("valor_plataforma")
+  statusPagamento PaymentStatus @default(PENDENTE) @map("status_pagamento")
+  dataTransacao   DateTime      @default(now()) @map("data_transacao")
+  metodoPagamento String?       @map("metodo_pagamento")
+  
+  instrutor       Instrutor @relation(fields: [instrutorId], references: [id])
+  aluno           Aluno     @relation(fields: [alunoId], references: [id])
+  sessao          Session?  @relation(fields: [sessaoId], references: [id])
+  
+  @@index([instrutorId, dataTransacao])
+  @@index([alunoId, dataTransacao])
+  @@map("pagamentos")
+}
+
